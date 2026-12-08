@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dubai Mosaic Explorer</title>
+<meta name="claude:search" content="A bare full-screen zoom viewer for a large geometric mosaic collage of photos set inside star rosettes. Scroll to zoom and drag to pan, with no other interface. Works like a deep-zoom image viewer for a vector artwork.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#f4f2e5}
+#v{position:fixed;inset:0;cursor:grab;touch-action:none;overflow:hidden}
+#v.d{cursor:grabbing}
+#p,#v>svg{position:absolute;left:0;top:0;transform-origin:0 0;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#p{width:2048.25px;height:1024.25px}
+#v>svg{width:100%;height:100%;overflow:hidden}
+</style>
+</head>
+<body>
+<div id="v"><img id="p" src="preview.jpg" alt=""></div>
+<script>
+{
+const IW=2048.25,IH=1024.25,v=document.getElementById('v'),pv=document.getElementById('p');
+let svg=null,s=1,tx=0,ty=0,minS=1,maxS=60,cs=1,ctx=0,cty=0,timer=0;
+
+function clamp(){
+  const W=v.clientWidth,H=v.clientHeight,w=IW*s,h=IH*s;
+  tx=w<W?(W-w)/2:Math.min(0,Math.max(W-w,tx));
+  ty=h<H?(H-h)/2:Math.min(0,Math.max(H-h,ty));
+}
+function commit(){
+  if(!svg)return;
+  cs=s;ctx=tx;cty=ty;
+  svg.setAttribute('viewBox',`${-tx/s} ${-ty/s} ${v.clientWidth/s} ${v.clientHeight/s}`);
+  svg.style.transform='';
+}
+function render(){
+  clamp();
+  pv.style.transform=`translate(${tx}px,${ty}px) scale(${s})`;
+  if(svg){
+    const k=s/cs;
+    svg.style.transform=`translate(${tx-k*ctx}px,${ty-k*cty}px) scale(${k})`;
+    clearTimeout(timer);timer=setTimeout(commit,120);
+  }
+}
+function zoomAt(n,cx,cy){
+  n=Math.min(maxS,Math.max(minS,n));
+  tx=cx-(cx-tx)*n/s;ty=cy-(cy-ty)*n/s;s=n;render();
+}
+function fit(){minS=Math.min(v.clientWidth/IW,v.clientHeight/IH);maxS=minS*24}
+
+v.addEventListener('wheel',e=>{e.preventDefault();
+  zoomAt(s*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)*(e.deltaMode?30:1)),e.clientX,e.clientY)},{passive:false});
+
+const pts=new Map();let pinch=null;
+v.addEventListener('pointerdown',e=>{v.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});v.classList.add('d');pinch=null});
+v.addEventListener('pointermove',e=>{
+  const p=pts.get(e.pointerId);if(!p)return;
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size===1){tx+=e.clientX-p.x;ty+=e.clientY-p.y;render();return}
+  const [a,b]=[...pts.values()],d=Math.hypot(a.x-b.x,a.y-b.y),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
+  if(pinch){tx+=cx-pinch.cx;ty+=cy-pinch.cy;zoomAt(s*d/pinch.d,cx,cy)}
+  pinch={d,cx,cy};
+});
+const up=e=>{pts.delete(e.pointerId);pinch=null;if(!pts.size)v.classList.remove('d')};
+v.addEventListener('pointerup',up);v.addEventListener('pointercancel',up);
+
+const ro=new ResizeObserver(()=>{const atFit=s<=minS*1.001;fit();s=atFit?minS:Math.max(s,minS);render();commit()});
+ro.observe(v);
+fit();s=minS;render();
+
+fetch('dubai_collage.svg').then(r=>r.text()).then(t=>{
+  const el=new DOMParser().parseFromString(t,'image/svg+xml').documentElement;
+  if(el.nodeName!=='svg')return;
+  el.removeAttribute('width');el.removeAttribute('height');
+  el.setAttribute('preserveAspectRatio','none');
+  svg=document.importNode(el,true);v.appendChild(svg);
+  commit();
+}).catch(()=>{});
+}
+</script>
+</body>
+</html>
